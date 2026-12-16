@@ -1,0 +1,97 @@
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: inference
+spec:
+  replicas: 2
+  revisionHistoryLimit: 5
+  strategy:
+    type: RollingUpdate
+    rollingUpdate: {maxSurge: 1, maxUnavailable: 0}
+  selector:
+    matchLabels: {app: inference}
+  template:
+    metadata:
+      labels:
+        app: inference
+        storage-group: inference-data
+    spec:
+      automountServiceAccountToken: false
+      terminationGracePeriodSeconds: 15
+      securityContext:
+        runAsNonRoot: true
+        runAsUser: 10001
+        runAsGroup: 10001
+        seccompProfile: {type: RuntimeDefault}
+      affinity:
+        podAffinity:
+          requiredDuringSchedulingIgnoredDuringExecution:
+            - labelSelector:
+                matchLabels: {storage-group: inference-data}
+              topologyKey: kubernetes.io/hostname
+      initContainers:
+        - name: wait-for-model
+          image: ghcr.io/ermolinaek/flight-delay-k8s:v1-93b7148245ad@sha256:ae43c20e20d7a36e0a9751c7d8f9da58796f286a9dd5112357579d0d96de84ee
+          command: ["sh", "-ec", 'until test -s "$MODEL_PATH"; do sleep 1; done']
+          env:
+            - name: MODEL_PATH
+              valueFrom:
+                configMapKeyRef: {name: inference-config, key: MODEL_PATH}
+          volumeMounts:
+            - {name: models, mountPath: /models, readOnly: true}
+          securityContext:
+            allowPrivilegeEscalation: false
+            readOnlyRootFilesystem: true
+            capabilities: {drop: ["ALL"]}
+          resources:
+            requests: {cpu: 10m, memory: 16Mi}
+            limits: {cpu: 100m, memory: 64Mi}
+      containers:
+        - name: inference
+          image: ghcr.io/ermolinaek/flight-delay-k8s:v1-93b7148245ad@sha256:ae43c20e20d7a36e0a9751c7d8f9da58796f286a9dd5112357579d0d96de84ee
+          ports:
+            - {name: http, containerPort: 8080}
+          env:
+            - name: MODEL_NAME
+              valueFrom:
+                configMapKeyRef: {name: inference-config, key: MODEL_NAME}
+            - name: MODEL_PATH
+              valueFrom:
+                configMapKeyRef: {name: inference-config, key: MODEL_PATH}
+            - {name: DB_HOST, value: features}
+            - {name: DB_PORT, value: "6379"}
+            - name: DB_USERNAME
+              valueFrom:
+                secretKeyRef: {name: inference-db, key: username}
+            - name: DB_PASSWORD
+              valueFrom:
+                secretKeyRef: {name: inference-db, key: password}
+          securityContext:
+            allowPrivilegeEscalation: false
+            readOnlyRootFilesystem: true
+            capabilities: {drop: ["ALL"]}
+          resources:
+            requests: {cpu: 150m, memory: 160Mi}
+            limits: {cpu: "1", memory: 512Mi}
+          volumeMounts:
+            - {name: models, mountPath: /models, readOnly: true}
+          startupProbe:
+            httpGet: {path: /v2/health/ready, port: 8080}
+            periodSeconds: 2
+            timeoutSeconds: 2
+            failureThreshold: 45
+          readinessProbe:
+            httpGet: {path: /v2/health/ready, port: 8080}
+            periodSeconds: 3
+            timeoutSeconds: 2
+            failureThreshold: 2
+          livenessProbe:
+            httpGet: {path: /v2/health/live, port: 8080}
+            periodSeconds: 10
+            timeoutSeconds: 3
+            failureThreshold: 3
+      volumes:
+        - name: models
+          persistentVolumeClaim:
+            claimName: inference-data
+            readOnly: true

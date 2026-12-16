@@ -1,0 +1,89 @@
+apiVersion: v1
+kind: Service
+metadata:
+  name: features
+spec:
+  type: ClusterIP
+  selector: {app: features}
+  ports:
+    - {name: redis, port: 6379, targetPort: redis}
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: features
+spec:
+  replicas: 1
+  strategy: {type: Recreate}
+  selector:
+    matchLabels: {app: features}
+  template:
+    metadata:
+      labels: {app: features}
+    spec:
+      automountServiceAccountToken: false
+      securityContext:
+        runAsNonRoot: true
+        runAsUser: 999
+        runAsGroup: 999
+        fsGroup: 999
+        seccompProfile: {type: RuntimeDefault}
+      containers:
+        - name: redis
+          image: redis:7.4-alpine@sha256:7f7d30b7fdd09467bac58198a1f166dd69789d348d4fe859cccb20e0cf287fbe
+          ports:
+            - {name: redis, containerPort: 6379}
+          env:
+            - name: DB_USERNAME
+              valueFrom:
+                secretKeyRef: {name: inference-db, key: username}
+            - name: REDISCLI_AUTH
+              valueFrom:
+                secretKeyRef: {name: inference-db, key: password}
+          securityContext:
+            allowPrivilegeEscalation: false
+            readOnlyRootFilesystem: true
+            capabilities: {drop: ["ALL"]}
+          command: ["sh", "-ec"]
+          args:
+            - |
+              umask 077
+              case "$DB_USERNAME" in ""|*[!a-zA-Z0-9_-]*) exit 1 ;; esac
+              hash=$(printf '%s' "$REDISCLI_AUTH" | sha256sum | cut -d' ' -f1)
+              {
+                if [ "$DB_USERNAME" != default ]; then echo "user default off"; fi
+                printf 'user %s on #%s ~flight:* +ping +get +set +exists\n' "$DB_USERNAME" "$hash"
+              } > /data/users.acl
+              unset REDISCLI_AUTH
+              exec redis-server --aclfile /data/users.acl --save "" --appendonly no --dir /data
+          lifecycle:
+            postStart:
+              exec:
+                command:
+                  - sh
+                  - -ec
+                  - |
+                    for i in $(seq 1 30); do
+                      if redis-cli --user "$DB_USERNAME" PING | grep -q PONG; then
+                        redis-cli --user "$DB_USERNAME" SET flight:demo 0.11 | grep -q OK
+                        exit $?
+                      fi
+                      sleep 1
+                    done
+                    exit 1
+          readinessProbe:
+            exec:
+              command: ["sh","-ec",'redis-cli --user "$DB_USERNAME" EXISTS flight:demo | grep -qx 1']
+            periodSeconds: 3
+            timeoutSeconds: 2
+          livenessProbe:
+            tcpSocket: {port: redis}
+            periodSeconds: 10
+          resources:
+            requests: {cpu: 25m, memory: 32Mi}
+            limits: {cpu: 250m, memory: 128Mi}
+          volumeMounts:
+            - {name: scratch, mountPath: /data}
+      volumes:
+        - name: scratch
+          emptyDir: {}

@@ -1,0 +1,68 @@
+apiVersion: batch/v1
+kind: Job
+metadata:
+  name: model-download
+spec:
+  backoffLimit: 4
+  template:
+    metadata:
+      labels:
+        storage-group: inference-data
+    spec:
+      restartPolicy: OnFailure
+      automountServiceAccountToken: false
+      securityContext:
+        runAsNonRoot: true
+        runAsUser: 10001
+        runAsGroup: 10001
+        fsGroup: 10001
+        seccompProfile: {type: RuntimeDefault}
+      affinity:
+        podAffinity:
+          requiredDuringSchedulingIgnoredDuringExecution:
+            - labelSelector:
+                matchLabels: {storage-group: inference-data}
+              topologyKey: kubernetes.io/hostname
+      containers:
+        - name: model-download
+          image: ghcr.io/ermolinaek/flight-delay-oip@sha256:5949c8cb68c6f7815b144cd98a12fb52ae0bfd9b2607f09fd42c22c8e975df34
+          securityContext:
+            allowPrivilegeEscalation: false
+            readOnlyRootFilesystem: true
+            capabilities: {drop: ["ALL"]}
+          resources:
+            requests: {cpu: 50m, memory: 32Mi}
+            limits: {cpu: 500m, memory: 128Mi}
+          env:
+            - name: MODEL_PATH
+              valueFrom:
+                configMapKeyRef: {name: inference-config, key: MODEL_PATH}
+          command: ["python", "-c"]
+          args:
+            - |
+              import hashlib, os, pathlib, tempfile
+              expected = "13b9a1e865c12601c0ff7e4db2a8b4a628cde13d2f5b4766cc32f38a561419cf"
+              dst = pathlib.Path(os.environ["MODEL_PATH"])
+              dst.parent.mkdir(parents=True, exist_ok=True)
+              def valid(path):
+                  return path.is_file() and hashlib.sha256(path.read_bytes()).hexdigest() == expected
+              if valid(dst):
+                  print("Reusing verified model", dst)
+              else:
+                  source = pathlib.Path("/service/app/flight.onnx")
+                  with tempfile.NamedTemporaryFile(dir=dst.parent, delete=False) as tmp:
+                      tmp.write(source.read_bytes())
+                      tmp.flush()
+                      os.fsync(tmp.fileno())
+                  part = pathlib.Path(tmp.name)
+                  if not valid(part):
+                      part.unlink()
+                      raise SystemExit("Model checksum mismatch")
+                  part.chmod(0o444)
+                  os.replace(part, dst)
+                  print("Installed", dst, expected)
+          volumeMounts:
+            - {name: models, mountPath: /models}
+      volumes:
+        - name: models
+          persistentVolumeClaim: {claimName: inference-data}

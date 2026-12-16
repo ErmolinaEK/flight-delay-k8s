@@ -1,0 +1,37 @@
+transport: http
+port: 8080
+request: examples/morning.json
+model_name: flight-delay
+inference_path: /v2/models/{model_name}/infer
+metadata_path: /v2/models/{model_name}
+rollout:
+  enabled: true
+  container: inference
+  image_v1: ghcr.io/ermolinaek/flight-delay-k8s:v1-93b7148245ad@sha256:ae43c20e20d7a36e0a9751c7d8f9da58796f286a9dd5112357579d0d96de84ee
+  image_v2: ghcr.io/ermolinaek/flight-delay-k8s:v2-93b7148245ad@sha256:0c88b3048b116763cae00c6e629a28907556ac99bfb392213c42f394b2f6530e
+  version_field: versions[0]
+  version_v1: "1"
+  version_v2: "2"
+hpa:
+  enabled: true
+  min_replicas: 2
+  max_replicas: 3
+  cpu_percent: 60
+  clients: 8
+  scale_up_timeout_seconds: 210
+  scale_down_timeout_seconds: 240
+database:
+  enabled: true
+  type: redis
+  host: features
+  port: 6379
+  secret: inference-db
+  username_key: username
+  password_key: password
+  request: examples/redis.json
+  key: flight:demo
+  feature: te_route_hour_arrdel15
+  initial_value: "0.11"
+  updated_value: "0.55"
+  initial_probability: 0.09554335
+  updated_probability: 0.15523902
