@@ -1,0 +1,1 @@
+{"id": "redis-demo", "inputs": [{"name": "features", "datatype": "FP32", "shape": [1, 29], "data": [7, 435, 10, 1, 180, 1020, 5, 0, 4, 3, 41, 38, 790, 0, 0.12, 0.16, -7, 4, 32, 0.009, 7, 15, 820, 6500, 89000, 820, 5100, 5100, 27000]}], "parameters": {"feature_key": "flight:demo"}}

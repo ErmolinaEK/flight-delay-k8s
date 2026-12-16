@@ -1,0 +1,4 @@
+*
+!app/
+!app/*.py
+!app/MODEL-LICENSE

@@ -1,2 +1,3 @@
-# flight-delay-k8s
-MLOps HW2 · Flight delay inference on Kubernetes with shared model storage, autoscaling, versioned rollouts and a Redis feature store
+# Flight Delay · Kubernetes
+
+ДЗ2 по MLOps. Две версии HTTP-сервиса Open Inference Protocol для модели задержки прилёта из [ДЗ1](https://github.com/ErmolinaEK/flight-delay-oip). Обе версии загружают ONNX с общего тома. Запрос с параметром feature_key получает историческую долю задержек из Redis.
