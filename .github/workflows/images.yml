@@ -19,7 +19,7 @@ jobs:
         run: |
           set -euo pipefail
           for v in 1 2; do
-            docker build --platform linux/amd64 --build-arg VERSION="$v" \
+            docker build --provenance=false --platform linux/amd64 --build-arg VERSION="$v" \
               --label "org.opencontainers.image.source=$GITHUB_SERVER_URL/$GITHUB_REPOSITORY" \
               --label "org.opencontainers.image.revision=$GITHUB_SHA" \
               --label "org.opencontainers.image.version=$v" -t "flight:$v" .
